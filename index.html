@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aplikasi Iuran KKG Bojongasih</title>
+  
+  <!-- Memuat React -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  
+  <!-- Memuat Babel untuk membaca kode JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <!-- Memuat Tailwind CSS untuk Desain -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Memuat Ikon FontAwesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <style>
+    body { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    input[type=number]::-webkit-inner-spin-button, 
+    input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+  <div id="root">
+    <!-- Tampilan Loading Awal -->
+    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; text-align: center;">
+      <i class="fa-solid fa-circle-notch fa-spin" style="font-size: 3rem; color: #059669; margin-bottom: 1rem;"></i>
+      <h2 style="color: #064e3b; font-size: 1.5rem; font-weight: bold;">Memuat Aplikasi...</h2>
+      <p style="color: #6b7280; margin-top: 0.5rem;">Mohon tunggu sebentar.</p>
+    </div>
+  </div>
+
+  <script type="text/babel">
+    const { useState, useMemo, useEffect } = React;
+
+    const SCHOOLS = [
+      'SDN Negla', 'SDN Bojongasih I', 'SDN 2 Bojongasih', 'SDN Bojongasih III',
+      'SDN Cipedes', 'SDN Cipaku', 'SDN Balaudang', 'SDN Tamanggung',
+      'SDN Toblongan 2', 'SDN Sukamaju', 'SDN Padahayu', 'SDN Banyuresmi',
+      'SDN Cilumpang', 'SDN Cibeusi', 'SDN Kiarakoneng'
+    ];
+
+    const MONTHS = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+
+    // Fungsi untuk mengambil data yang tersimpan di memori Browser
+    const loadData = (key, defaultData) => {
+      try {
+        const saved = localStorage.getItem(key);
+        return saved ? JSON.parse(saved) : defaultData;
+      } catch (err) {
+        return defaultData;
+      }
+    };
+
+    function App() {
+      const [activeTab, setActiveTab] = useState('penerimaan');
+      const [selectedMonth, setSelectedMonth] = useState('Januari');
+      
+      // STATE DENGAN PENYIMPANAN OTOMATIS
+      const [saldoAwal, setSaldoAwal] = useState(() => loadData('kkg_saldo', 0));
+      const [targets, setTargets] = useState(() => loadData('kkg_targets', SCHOOLS.reduce((acc, school) => ({ ...acc, [school]: 100000 }), {})));
+      const [payments, setPayments] = useState(() => loadData('kkg_payments', {}));
+      const [expenses, setExpenses] = useState(() => loadData('kkg_expenses', []));
+
+      // Simpan otomatis setiap ada perubahan data
+      useEffect(() => { try { localStorage.setItem('kkg_saldo', JSON.stringify(saldoAwal)); } catch(e){} }, [saldoAwal]);
+      useEffect(() => { try { localStorage.setItem('kkg_targets', JSON.stringify(targets)); } catch(e){} }, [targets]);
+      useEffect(() => { try { localStorage.setItem('kkg_payments', JSON.stringify(payments)); } catch(e){} }, [payments]);
+      useEffect(() => { try { localStorage.setItem('kkg_expenses', JSON.stringify(expenses)); } catch(e){} }, [expenses]);
+
+      // State Modals
+      const [saldoModalOpen, setSaldoModalOpen] = useState(false);
+      const [inputSaldo, setInputSaldo] = useState('');
+      
+      const [paymentModal, setPaymentModal] = useState({ isOpen: false, school: '', month: '', currentAmount: 0 });
+      const [inputAmount, setInputAmount] = useState('');
+
+      const [targetModal, setTargetModal] = useState({ isOpen: false, school: '', currentTarget: 0 });
+      const [inputTargetAmount, setInputTargetAmount] = useState('');
+
+      const [expenseForm, setExpenseForm] = useState({ date: '', description: '', amount: '' });
+      const [deleteExpenseModal, setDeleteExpenseModal] = useState({ isOpen: false, id: null });
+
+      const [shareModalOpen, setShareModalOpen] = useState(false);
+      const [copySuccess, setCopySuccess] = useState(false);
+
+      // --- KALKULASI ---
+      const formatRupiah = (number) => {
+        return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(number);
+      };
+
+      const totalPenerimaan = useMemo(() => {
+        let total = 0;
+        Object.values(payments).forEach(monthData => { Object.values(monthData).forEach(amount => { total += amount; }); });
+        return total;
+      }, [payments]);
+
+      const totalPengeluaran = useMemo(() => {
+        return expenses.reduce((sum, exp) => sum + exp.amount, 0);
+      }, [expenses]);
+
+      const saldo = saldoAwal + totalPenerimaan - totalPengeluaran;
+
+      const getPenerimaanBulanIni = (month) => {
+        let total = 0;
+        if (payments[month]) { Object.values(payments[month]).forEach(amount => total += amount); }
+        return total;
+      };
+
+      // --- HANDLERS ---
+      const openPaymentModal = (school, month) => {
+        const current = payments[month]?.[school] || 0;
+        setPaymentModal({ isOpen: true, school, month, currentAmount: current });
+        setInputAmount(current > 0 ? current.toString() : '');
+      };
+
+      const savePayment = () => {
+        const amount = parseInt(inputAmount) || 0;
+        setPayments(prev => ({
+          ...prev, [paymentModal.month]: { ...(prev[paymentModal.month] || {}), [paymentModal.school]: amount }
+        }));
+        setPaymentModal({ isOpen: false, school: '', month: '', currentAmount: 0 });
+      };
+
+      const openSaldoModal = () => { setInputSaldo(saldoAwal.toString()); setSaldoModalOpen(true); };
+      const saveSaldo = () => { setSaldoAwal(parseInt(inputSaldo) || 0); setSaldoModalOpen(false); };
+
+      const openTargetModal = (school) => {
+        setTargetModal({ isOpen: true, school, currentTarget: targets[school] || 0 });
+        setInputTargetAmount((targets[school] || 0).toString());
+      };
+      const saveTarget = () => {
+        setTargets(prev => ({ ...prev, [targetModal.school]: parseInt(inputTargetAmount) || 0 }));
+        setTargetModal({ isOpen: false, school: '', currentTarget: 0 });
+      };
+
+      const handleAddExpense = (e) => {
+        e.preventDefault();
+        if (!expenseForm.date || !expenseForm.description || !expenseForm.amount) return;
+        setExpenses([...expenses, { id: Date.now(), date: expenseForm.date, description: expenseForm.description, amount: parseInt(expenseForm.amount) }]);
+        setExpenseForm({ date: '', description: '', amount: '' });
+      };
+
+      const executeDeleteExpense = () => {
+        setExpenses(expenses.filter(exp => exp.id !== deleteExpenseModal.id));
+        setDeleteExpenseModal({ isOpen: false, id: null });
+      };
+
+      // --- LAPORAN ---
+      const generateReportText = () => {
+        const dateNow = new Date().toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' });
+        let text = `*LAPORAN KEUANGAN KKG BOJONGASIH*\nTanggal Update: ${dateNow}\n\n`;
+        
+        text += `*📊 RINGKASAN KAS*\n• Saldo Awal: ${formatRupiah(saldoAwal)}\n• Total Penerimaan: ${formatRupiah(totalPenerimaan)}\n• Total Pengeluaran: ${formatRupiah(totalPengeluaran)}\n*• SALDO AKHIR: ${formatRupiah(saldo)}*\n\n`;
+
+        text += `*📋 STATUS IURAN BULAN ${selectedMonth.toUpperCase()}*\n`;
+        SCHOOLS.forEach(school => {
+          const targetIuran = targets[school] || 0;
+          const dibayar = payments[selectedMonth]?.[school] || 0;
+          const kurang = targetIuran - dibayar;
+          
+          if (dibayar >= targetIuran) text += `✅ ${school}: Lunas (${formatRupiah(dibayar)})\n`;
+          else if (dibayar > 0) text += `⚠️ ${school}: Kurang bayar ${formatRupiah(kurang)} (Baru bayar ${formatRupiah(dibayar)})\n`;
+          else text += `❌ ${school}: Belum Bayar\n`;
+        });
+
+        text += `\n*📈 REKAP TOTAL IURAN MASUK*\n`;
+        SCHOOLS.forEach(school => {
+          let totalSd = 0;
+          MONTHS.forEach(month => { if (payments[month] && payments[month][school]) totalSd += payments[month][school]; });
+          text += `• ${school}: ${formatRupiah(totalSd)}\n`;
+        });
+
+        text += `\n_Demikian laporan ini dibuat sebagai bentuk transparansi kas KKG kita._`;
+        return text;
+      };
+
+      const handleCopyReport = () => {
+        const textArea = document.createElement("textarea");
+        textArea.value = generateReportText();
+        document.body.appendChild(textArea);
+        textArea.focus(); textArea.select();
+        try { document.execCommand('copy'); setCopySuccess(true); setTimeout(() => setCopySuccess(false), 2000); } 
+        catch (err) { alert('Gagal menyalin teks'); }
+        document.body.removeChild(textArea);
+      };
+
+      return (
+        <div className="min-h-screen pb-10">
+          <header className="bg-emerald-700 text-white shadow-md">
+            <div className="max-w-7xl mx-auto px-4 py-6">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="flex items-center space-x-3 w-full sm:w-auto">
+                  <i className="fa-solid fa-building-columns text-emerald-300 text-3xl flex-shrink-0"></i>
+                  <div>
+                    <h1 className="text-2xl font-bold">Aplikasi Iuran KKG</h1>
+                    <p className="text-emerald-200 text-sm">Kecamatan Bojongasih - Keuangan</p>
+                  </div>
+                </div>
+                <button onClick={() => setShareModalOpen(true)} className="flex items-center space-x-2 bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 px-4 py-2.5 rounded-lg text-sm font-bold shadow-sm w-full sm:w-auto justify-center">
+                  <i className="fa-solid fa-share-nodes"></i>
+                  <span>Bagikan Laporan</span>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <main className="max-w-7xl mx-auto px-4 py-8">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center justify-between">
+                <div className="flex items-center">
+                  <div className="p-4 rounded-full bg-indigo-100 text-indigo-600 mr-4 flex items-center justify-center"><i className="fa-solid fa-building-columns text-xl"></i></div>
+                  <div><p className="text-sm font-medium text-gray-500">Saldo Awal</p><h3 className="text-xl font-bold text-gray-800">{formatRupiah(saldoAwal)}</h3></div>
+                </div>
+                <button onClick={openSaldoModal} className="text-indigo-500 hover:bg-indigo-50 p-2 rounded-md"><i className="fa-solid fa-pen-to-square"></i></button>
+              </div>
+
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center">
+                <div className="p-4 rounded-full bg-emerald-100 text-emerald-600 mr-4 flex items-center justify-center"><i className="fa-solid fa-arrow-trend-up text-xl"></i></div>
+                <div><p className="text-sm font-medium text-gray-500">Total Penerimaan</p><h3 className="text-xl font-bold text-gray-800">{formatRupiah(totalPenerimaan)}</h3></div>
+              </div>
+              
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center">
+                <div className="p-4 rounded-full bg-rose-100 text-rose-600 mr-4 flex items-center justify-center"><i className="fa-solid fa-arrow-trend-down text-xl"></i></div>
+                <div><p className="text-sm font-medium text-gray-500">Total Pengeluaran</p><h3 className="text-xl font-bold text-gray-800">{formatRupiah(totalPengeluaran)}</h3></div>
+              </div>
+
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center">
+                <div className={`p-4 rounded-full mr-4 flex items-center justify-center ${saldo >= 0 ? 'bg-blue-100 text-blue-600' : 'bg-red-100 text-red-600'}`}><i className="fa-solid fa-wallet text-xl"></i></div>
+                <div><p className="text-sm font-medium text-gray-500">Saldo Akhir</p><h3 className={`text-xl font-bold ${saldo >= 0 ? 'text-blue-700' : 'text-red-700'}`}>{formatRupiah(saldo)}</h3></div>
+              </div>
+            </div>
+
+            <div className="border-b border-gray-200 mb-6 flex overflow-x-auto">
+              <button onClick={() => setActiveTab('penerimaan')} className={`py-3 px-6 text-sm font-medium border-b-2 whitespace-nowrap ${activeTab === 'penerimaan' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-gray-500'}`}>Penerimaan Bulanan</button>
+              <button onClick={() => setActiveTab('pengeluaran')} className={`py-3 px-6 text-sm font-medium border-b-2 whitespace-nowrap ${activeTab === 'pengeluaran' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-gray-500'}`}>Pengeluaran</button>
+              <button onClick={() => setActiveTab('rekap')} className={`py-3 px-6 text-sm font-medium border-b-2 whitespace-nowrap ${activeTab === 'rekap' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-gray-500'}`}>Rekap Tiap SD</button>
+            </div>
+
+            {activeTab === 'penerimaan' && (
+              <div className="bg-white rounded-xl shadow-sm border p-6">
+                <div className="flex items-center mb-6">
+                  <i className="fa-solid fa-calendar text-gray-400 mr-2"></i>
+                  <select value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)} className="bg-gray-50 border p-2.5 rounded-lg outline-none focus:ring-emerald-500">
+                    {MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </div>
+                <div className="mb-4 bg-emerald-50 p-4 rounded-lg flex justify-between items-center border border-emerald-100">
+                  <span className="font-medium text-emerald-800">Terkumpul di bulan {selectedMonth}:</span>
+                  <span className="text-lg font-bold text-emerald-700">{formatRupiah(getPenerimaanBulanIni(selectedMonth))}</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left text-gray-600">
+                    <thead className="text-xs text-gray-700 uppercase bg-gray-100">
+                      <tr><th className="px-4 py-3">No</th><th className="px-4 py-3">Nama SD</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Dibayar</th><th className="px-4 py-3">Kurang</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-center">Aksi</th></tr>
+                    </thead>
+                    <tbody>
+                      {SCHOOLS.map((school, index) => {
+                        const targetIuran = targets[school] || 0;
+                        const dibayar = payments[selectedMonth]?.[school] || 0;
+                        const kurang = targetIuran - dibayar;
+                        let statusColor, IconClass, statusText;
+
+                        if (dibayar >= targetIuran) { statusColor = 'bg-emerald-100 text-emerald-800'; IconClass = 'fa-circle-check'; statusText = 'Lunas'; } 
+                        else if (dibayar > 0) { statusColor = 'bg-yellow-100 text-yellow-800'; IconClass = 'fa-circle-exclamation'; statusText = 'Kurang'; } 
+                        else { statusColor = 'bg-red-100 text-red-800'; IconClass = 'fa-circle-xmark'; statusText = 'Belum'; }
+
+                        return (
+                          <tr key={school} className="border-b hover:bg-gray-50">
+                            <td className="px-4 py-3">{index + 1}</td>
+                            <td className="px-4 py-3 font-medium text-gray-900">{school}</td>
+                            <td className="px-4 py-3">
+                              <div className="flex items-center space-x-2">
+                                <span>{formatRupiah(targetIuran)}</span>
+                                <button onClick={() => openTargetModal(school)} className="text-emerald-500 hover:bg-emerald-50 p-1 rounded"><i className="fa-solid fa-pen-to-square"></i></button>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 font-semibold text-gray-800">{formatRupiah(dibayar)}</td>
+                            <td className="px-4 py-3">{kurang > 0 ? <span className="text-rose-600">{formatRupiah(kurang)}</span> : '-'}</td>
+                            <td className="px-4 py-3">
+                              <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${statusColor}`}>
+                                <i className={`fa-solid ${IconClass} mr-1`}></i> {statusText}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <button onClick={() => openPaymentModal(school, selectedMonth)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-md"><i className="fa-solid fa-pen-to-square"></i></button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'pengeluaran' && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-1">
+                  <div className="bg-white rounded-xl shadow-sm border p-6">
+                    <h3 className="font-bold text-gray-800 mb-4 border-b pb-2">Catat Pengeluaran</h3>
+                    <form onSubmit={handleAddExpense} className="space-y-4">
+                      <div><label className="block text-sm mb-1">Tanggal</label><input type="date" required value={expenseForm.date} onChange={(e) => setExpenseForm({...expenseForm, date: e.target.value})} className="w-full bg-gray-50 border p-2.5 rounded-lg" /></div>
+                      <div><label className="block text-sm mb-1">Keterangan</label><textarea required value={expenseForm.description} onChange={(e) => setExpenseForm({...expenseForm, description: e.target.value})} className="w-full bg-gray-50 border p-2.5 rounded-lg" rows="3"></textarea></div>
+                      <div><label className="block text-sm mb-1">Jumlah (Rp)</label><input type="number" required value={expenseForm.amount} onChange={(e) => setExpenseForm({...expenseForm, amount: e.target.value})} className="w-full bg-gray-50 border p-2.5 rounded-lg" /></div>
+                      <button type="submit" className="w-full text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg py-2.5 font-medium"><i className="fa-solid fa-plus mr-2"></i> Simpan</button>
+                    </form>
+                  </div>
+                </div>
+                <div className="lg:col-span-2">
+                  <div className="bg-white rounded-xl shadow-sm border p-6">
+                    <h3 className="font-bold text-gray-800 mb-4 border-b pb-2">Riwayat Pengeluaran</h3>
+                    {expenses.length === 0 ? <p className="text-center text-gray-500 py-4">Belum ada pengeluaran.</p> : (
+                      <table className="w-full text-sm text-left text-gray-600">
+                        <thead className="bg-gray-100"><tr><th className="p-3">Tanggal</th><th className="p-3">Keterangan</th><th className="p-3">Jumlah</th><th className="p-3 text-center">Hapus</th></tr></thead>
+                        <tbody>
+                          {expenses.sort((a,b) => new Date(b.date) - new Date(a.date)).map(exp => (
+                            <tr key={exp.id} className="border-b"><td className="p-3">{exp.date}</td><td className="p-3">{exp.description}</td><td className="p-3 text-rose-600 font-semibold">{formatRupiah(exp.amount)}</td><td className="p-3 text-center"><button onClick={() => setDeleteExpenseModal({ isOpen: true, id: exp.id })} className="text-red-500 p-2"><i className="fa-solid fa-trash"></i></button></td></tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'rekap' && (
+              <div className="bg-white rounded-xl shadow-sm border p-6">
+                <h3 className="font-bold text-gray-800 mb-6 border-b pb-2">Rekapitulasi Total Iuran Tiap SD</h3>
+                <table className="w-full text-sm text-left text-gray-600">
+                  <thead className="bg-gray-100"><tr><th className="p-3">No</th><th className="p-3">Nama SD</th><th className="p-3">Total Telah Dibayar</th></tr></thead>
+                  <tbody>
+                    {SCHOOLS.map((school, i) => {
+                      let total = 0; MONTHS.forEach(m => { if(payments[m] && payments[m][school]) total += payments[m][school]; });
+                      return <tr key={school} className="border-b"><td className="p-3">{i+1}</td><td className="p-3 font-medium text-gray-900">{school}</td><td className="p-3 font-bold text-emerald-700">{formatRupiah(total)}</td></tr>;
+                    })}
+                    <tr className="bg-gray-100"><td colSpan="2" className="p-4 font-bold text-right text-gray-800">TOTAL SELURUH PENERIMAAN:</td><td className="p-4 font-bold text-xl text-emerald-700">{formatRupiah(totalPenerimaan)}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </main>
+
+          {/* MODALS */}
+          {paymentModal.isOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+              <div className="bg-white rounded-xl w-full max-w-sm overflow-hidden">
+                <div className="p-4 border-b flex justify-between bg-gray-50"><h3 className="font-bold">Input Iuran</h3><button onClick={() => setPaymentModal({isOpen:false})}><i className="fa-solid fa-circle-xmark text-gray-400 text-xl"></i></button></div>
+                <div className="p-6">
+                  <p className="mb-4">Sekolah: <b>{paymentModal.school}</b><br/>Bulan: <b>{paymentModal.month}</b></p>
+                  <input type="number" autoFocus value={inputAmount} onChange={e => setInputAmount(e.target.value)} className="w-full border p-3 rounded-lg mb-4" placeholder="Jumlah dibayar..." />
+                  <button onClick={savePayment} className="w-full bg-emerald-600 text-white p-3 rounded-lg font-bold">Simpan</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {targetModal.isOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+              <div className="bg-white rounded-xl w-full max-w-sm overflow-hidden">
+                <div className="p-4 border-b flex justify-between bg-gray-50"><h3 className="font-bold">Edit Target</h3><button onClick={() => setTargetModal({isOpen:false})}><i className="fa-solid fa-circle-xmark text-gray-400 text-xl"></i></button></div>
+                <div className="p-6">
+                  <p className="mb-4">Sekolah: <b>{targetModal.school}</b></p>
+                  <input type="number" autoFocus value={inputTargetAmount} onChange={e => setInputTargetAmount(e.target.value)} className="w-full border p-3 rounded-lg mb-4" placeholder="100000" />
+                  <button onClick={saveTarget} className="w-full bg-emerald-600 text-white p-3 rounded-lg font-bold">Simpan</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {saldoModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+              <div className="bg-white rounded-xl w-full max-w-sm overflow-hidden">
+                <div className="p-4 border-b flex justify-between bg-gray-50"><h3 className="font-bold">Edit Saldo Awal</h3><button onClick={() => setSaldoModalOpen(false)}><i className="fa-solid fa-circle-xmark text-gray-400 text-xl"></i></button></div>
+                <div className="p-6">
+                  <input type="number" autoFocus value={inputSaldo} onChange={e => setInputSaldo(e.target.value)} className="w-full border p-3 rounded-lg mb-4" placeholder="0" />
+                  <button onClick={saveSaldo} className="w-full bg-indigo-600 text-white p-3 rounded-lg font-bold">Simpan</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {deleteExpenseModal.isOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+              <div className="bg-white rounded-xl p-6 text-center max-w-sm">
+                <i className="fa-solid fa-circle-exclamation text-4xl text-rose-500 mb-4"></i>
+                <h3 className="font-bold text-lg mb-4">Hapus Pengeluaran ini?</h3>
+                <div className="flex space-x-3"><button onClick={() => setDeleteExpenseModal({isOpen:false, id:null})} className="flex-1 py-2 border rounded-lg">Batal</button><button onClick={executeDeleteExpense} className="flex-1 py-2 bg-rose-600 text-white rounded-lg">Hapus</button></div>
+              </div>
+            </div>
+          )}
+
+          {shareModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+              <div className="bg-white rounded-xl w-full max-w-lg flex flex-col max-h-[90vh]">
+                <div className="p-4 border-b flex justify-between bg-gray-50"><h3 className="font-bold flex items-center"><i className="fa-solid fa-file-lines text-emerald-600 mr-2"></i> Laporan</h3><button onClick={() => setShareModalOpen(false)}><i className="fa-solid fa-circle-xmark text-gray-400 text-xl"></i></button></div>
+                <div className="p-6 overflow-y-auto flex-1">
+                  <div className="bg-gray-50 p-4 border rounded text-sm font-mono whitespace-pre-wrap">{generateReportText()}</div>
+                </div>
+                <div className="p-4 border-t flex space-x-3 bg-gray-50">
+                  <button onClick={() => setShareModalOpen(false)} className="flex-1 py-2 bg-white border rounded-lg">Tutup</button>
+                  <button onClick={handleCopyReport} className={`flex-1 py-2 text-white rounded-lg font-bold ${copySuccess ? 'bg-emerald-600' : 'bg-indigo-600'}`}>
+                    <i className={`fa-solid ${copySuccess ? 'fa-circle-check' : 'fa-copy'} mr-2`}></i>{copySuccess ? 'Tersalin!' : 'Salin Laporan'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
